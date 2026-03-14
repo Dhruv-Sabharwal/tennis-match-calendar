@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATP Tennis Matches</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(0,0,0,.1);
+            border-radius: 50%;
+            border-top-color: #3b82f6;
+            animation: spin 1s ease-in-out infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">ATP Tennis Matches</h1>
+            <p class="text-gray-600">Search for tennis matches by date</p>
+        </header>
+
+        <main>
+            <!-- Date Selection -->
+            <section class="bg-white rounded-lg shadow-md p-6 mb-6">
+                <div class="flex flex-col sm:flex-row gap-4 items-center">
+                    <div class="flex-1">
+                        <label for="date-picker" class="block text-sm font-medium text-gray-700 mb-2">
+                            Select Date
+                        </label>
+                        <input 
+                            type="date" 
+                            id="date-picker" 
+                            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                    </div>
+                    <div class="flex gap-2">
+                        <button 
+                            id="search-btn" 
+                            class="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+                        >
+                            Search Tournaments
+                        </button>
+                        <button 
+                            id="today-btn" 
+                            class="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 transition-colors"
+                        >
+                            Today
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Loading Indicator -->
+            <div id="loading" class="hidden text-center py-8">
+                <div class="loading mx-auto mb-2"></div>
+                <p class="text-gray-600">Loading...</p>
+            </div>
+
+            <!-- Error Message -->
+            <div id="error-message" class="hidden bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md mb-6">
+            </div>
+
+            <!-- Tournaments Section -->
+            <section id="tournaments-section" class="hidden">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-4">Tournaments</h2>
+                <div id="tournaments-list" class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                </div>
+            </section>
+
+            <!-- Matches Section -->
+            <section id="matches-section" class="hidden">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-2xl font-semibold text-gray-800">
+                        Matches for <span id="tournament-name"></span>
+                    </h2>
+                    <button 
+                        id="back-to-tournaments" 
+                        class="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 transition-colors"
+                    >
+                        Back to Tournaments
+                    </button>
+                </div>
+                <div id="matches-list" class="space-y-4">
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        let currentDate = '';
+        let tournamentsData = [];
+
+        // Set a date with known tournaments as default (March 3, 2026)
+        document.addEventListener('DOMContentLoaded', () => {
+            const defaultDate = '2026-03-03';
+            document.getElementById('date-picker').value = defaultDate;
+        });
+
+        // Today button handler
+        document.getElementById('today-btn').addEventListener('click', () => {
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('date-picker').value = today;
+            document.getElementById('search-btn').click();
+        });
+
+        // Search button handler
+        document.getElementById('search-btn').addEventListener('click', () => {
+            const selectedDate = document.getElementById('date-picker').value;
+            if (!selectedDate) {
+                showError('Please select a date');
+                return;
+            }
+            currentDate = selectedDate;
+            fetchTournaments(selectedDate);
+        });
+
+        // Back to tournaments handler
+        document.getElementById('back-to-tournaments').addEventListener('click', () => {
+            document.getElementById('matches-section').classList.add('hidden');
+            document.getElementById('tournaments-section').classList.remove('hidden');
+        });
+
+        async function fetchTournaments(date) {
+            showLoading(true);
+            hideError();
+            hideSections();
+
+            try {
+                const response = await fetch(`/api/tournaments/${date}`);
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Failed to fetch tournaments');
+                }
+
+                tournamentsData = data.tournaments;
+                displayTournaments(tournamentsData);
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        async function fetchMatches(tournamentId) {
+            showLoading(true);
+            hideError();
+
+            try {
+                const response = await fetch(`/api/matches/${tournamentId}/${currentDate}`);
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Failed to fetch matches');
+                }
+
+                displayMatches(data.matches, tournamentsData.find(t => t.id == tournamentId)?.name);
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        function displayTournaments(tournaments) {
+            const container = document.getElementById('tournaments-list');
+            
+            if (tournaments.length === 0) {
+                // Check if we have a custom message from the API
+                const hasCustomMessage = tournaments.message && tournaments.message !== '';
+                const message = hasCustomMessage ? tournaments.message : 'No ATP tournaments found for this date.';
+                
+                container.innerHTML = `
+                    <div class="col-span-full">
+                        <p class="text-gray-600 mb-4">${message}</p>
+                        <div class="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-md">
+                            <p class="font-semibold mb-2">💡 Tip:</p>
+                            <p>Try searching for March 3, 2026 to see sample ATP tournaments including Indian Wells.</p>
+                        </div>
+                    </div>
+                `;
+                document.getElementById('tournaments-section').classList.remove('hidden');
+                return;
+            }
+
+            container.innerHTML = tournaments.map(tournament => `
+                <div class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow cursor-pointer tournament-card" 
+                     data-tournament-id="${tournament.id}">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-2">${tournament.name}</h3>
+                    <p class="text-gray-600 mb-4">${tournament.slug}</p>
+                    <button class="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors">
+                        View Matches
+                    </button>
+                </div>
+            `).join('');
+
+            // Add click handlers
+            document.querySelectorAll('.tournament-card').forEach(card => {
+                card.addEventListener('click', () => {
+                    const tournamentId = card.dataset.tournamentId;
+                    fetchMatches(tournamentId);
+                });
+            });
+
+            document.getElementById('tournaments-section').classList.remove('hidden');
+        }
+
+        function displayMatches(matches, tournamentName) {
+            document.getElementById('tournament-name').textContent = tournamentName || 'Tournament';
+            const container = document.getElementById('matches-list');
+
+            if (matches.length === 0) {
+                container.innerHTML = '<p class="text-gray-600">No matches found for this tournament.</p>';
+                document.getElementById('matches-section').classList.remove('hidden');
+                return;
+            }
+
+            container.innerHTML = matches.map(match => {
+                const homeScore = match.home_score;
+                const awayScore = match.away_score;
+                const scoreDisplay = getScoreDisplay(homeScore, awayScore, match.status);
+                const winnerIndicator = match.winner ? (match.winner === 1 ? '🏆' : '🏆') : '';
+
+                return `
+                    <div class="bg-white rounded-lg shadow-md p-6 ${isMustWatchMatch(match) ? 'border-2 border-red-500' : ''}">
+                        <div class="flex justify-between items-start mb-4">
+                            <div class="flex-1">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-sm text-gray-600">${match.time}</span>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-sm px-2 py-1 rounded-full ${getStatusColor(match.status)}">
+                                            ${match.status}
+                                        </span>
+                                        ${isMustWatchMatch(match) ? '<span class="text-sm px-2 py-1 bg-red-500 text-white rounded-full font-semibold">🔥 MUST WATCH</span>' : ''}
+                                    </div>
+                                </div>
+                                <div class="space-y-3">
+                                    <div class="flex items-center justify-between ${match.winner === 1 ? 'font-semibold text-green-600' : ''}">
+                                        <div class="flex items-center gap-3">
+                                            <span class="text-lg">${getCountryFlag(match.home_country)}</span>
+                                            <span class="text-gray-500 font-medium" style="font-size: 75%; line-height: 1;">${match.home_ranking !== 'N/A' ? '#' + match.home_ranking : ''}</span>
+                                            <span>${match.home_player}</span>
+                                            ${winnerIndicator && match.winner === 1 ? winnerIndicator : ''}
+                                        </div>
+                                        <div class="text-lg font-mono">${scoreDisplay.home}</div>
+                                    </div>
+                                    <div class="flex items-center justify-between ${match.winner === 2 ? 'font-semibold text-green-600' : ''}">
+                                        <div class="flex items-center gap-3">
+                                            <span class="text-lg">${getCountryFlag(match.away_country)}</span>
+                                            <span class="text-gray-500 font-medium" style="font-size: 75%; line-height: 1;">${match.away_ranking !== 'N/A' ? '#' + match.away_ranking : ''}</span>
+                                            <span>${match.away_player}</span>
+                                            ${winnerIndicator && match.winner === 2 ? winnerIndicator : ''}
+                                        </div>
+                                        <div class="text-lg font-mono">${scoreDisplay.away}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('tournaments-section').classList.add('hidden');
+            document.getElementById('matches-section').classList.remove('hidden');
+        }
+
+        function getScoreDisplay(homeScore, awayScore, status) {
+            if (status === 'Not started') {
+                return { home: '-', away: '-' };
+            }
+
+            const homeSets = [];
+            const awaySets = [];
+
+            for (let i = 1; i <= 5; i++) {
+                const homeSet = homeScore[`period${i}`];
+                const awaySet = awayScore[`period${i}`];
+                
+                if (homeSet !== undefined && awaySet !== undefined) {
+                    homeSets.push(homeSet);
+                    awaySets.push(awaySet);
+                }
+            }
+
+            return {
+                home: homeSets.join(' ') || '-',
+                away: awaySets.join(' ') || '-'
+            };
+        }
+
+        function getCountryFlag(country) {
+            if (!country || !country.alpha2) return '';
+            return `<span class="text-lg">${getFlagEmoji(country.alpha2)}</span>`;
+        }
+
+        function getFlagEmoji(countryCode) {
+            const flagEmojis = {
+                'US': '🇺🇸', 'GB': '🇬🇧', 'FR': '🇫🇷', 'ES': '🇪🇸', 'IT': '🇮🇹',
+                'DE': '🇩🇪', 'RU': '🇷🇺', 'AU': '🇦🇺', 'CA': '🇨🇦', 'BR': '🇧🇷',
+                'AR': '🇦🇷', 'CH': '🇨🇭', 'JP': '🇯🇵', 'CN': '🇨🇳', 'IN': '🇮🇳',
+                'ZA': '🇿🇦', 'MX': '🇲🇽', 'NL': '🇳🇱', 'BE': '🇧🇪', 'AT': '🇦🇹',
+                'CZ': '🇨🇿', 'PL': '🇵🇱', 'SE': '🇸🇪', 'DK': '🇩🇰', 'NO': '🇳🇴',
+                'FI': '🇫🇮', 'GR': '🇬🇷', 'PT': '🇵🇹', 'TR': '🇹🇷', 'IL': '🇮🇱',
+                'EG': '🇪🇬', 'MA': '🇲🇦', 'NG': '🇳🇬', 'KE': '🇰🇪', 'TH': '🇹🇭',
+                'SG': '🇸🇬', 'MY': '🇲🇾', 'PH': '🇵🇭', 'NZ': '🇳🇿', 'KZ': '🇰🇿'
+            };
+            return flagEmojis[countryCode] || '🏳️';
+        }
+
+        function isMustWatchMatch(match) {
+            // Calculate average ranking (handle N/A rankings)
+            const homeRank = match.home_ranking === 'N/A' ? 999 : parseInt(match.home_ranking);
+            const awayRank = match.away_ranking === 'N/A' ? 999 : parseInt(match.away_ranking);
+            const avgRank = (homeRank + awayRank) / 2;
+            
+            console.log('Average rank:', avgRank);
+            return avgRank <= 15;
+        }
+
+        function getStatusColor(status) {
+            switch (status.toLowerCase()) {
+                case 'ended':
+                case 'finished':
+                    return 'bg-green-100 text-green-800';
+                case 'in progress':
+                case 'live':
+                    return 'bg-yellow-100 text-yellow-800';
+                case 'not started':
+                    return 'bg-gray-100 text-gray-800';
+                default:
+                    return 'bg-gray-100 text-gray-800';
+            }
+        }
+
+        function showLoading(show) {
+            document.getElementById('loading').classList.toggle('hidden', !show);
+        }
+
+        function showError(message) {
+            const errorElement = document.getElementById('error-message');
+            errorElement.textContent = message;
+            errorElement.classList.remove('hidden');
+        }
+
+        function hideError() {
+            document.getElementById('error-message').classList.add('hidden');
+        }
+
+        function hideSections() {
+            document.getElementById('tournaments-section').classList.add('hidden');
+            document.getElementById('matches-section').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
