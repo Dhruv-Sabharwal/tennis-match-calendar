@@ -40,8 +40,8 @@ Thumbs.db
 instance/
 .webassets-cache
 
-# Data files (optional - uncomment if you want to exclude cached data)
-# data/*.json
+# Data files
+*.json
 
 # Logs
 *.log
